@@ -295,32 +295,36 @@ function CoachCard({ profile }: { profile: Profile }) {
 
   if (coach.kind === 'learning') {
     const foodOk = coach.daysLogged >= 14
-    const weighOk = coach.weighIns >= 3 && coach.weighInSpan >= 10
-    // what to do next, in one line
+    const fewWeighIns = coach.weighIns < 3
+    const weighOk = !fewWeighIns && coach.weighInSpan >= 10
     const today = todayStr()
-    const spreadDate =
+    const weighDate =
       coach.firstWeighIn && shiftDay(coach.firstWeighIn, 10) > today ? shiftDay(coach.firstWeighIn, 10) : today
-    const weighNext =
-      coach.weighIns < 3
-        ? `Weigh in ${3 - coach.weighIns} more time${3 - coach.weighIns === 1 ? '' : 's'}, a few days apart${coach.firstWeighIn ? `, the last on ${shortDay(spreadDate)} or later` : ''}.`
-        : `Weigh in again on ${shortDay(spreadDate)} or later — weigh-ins need to span 10+ days.`
-    const next = !weighOk ? weighNext : !foodOk ? `Log food on ${14 - coach.daysLogged} more days.` : ''
+    const next = !weighOk
+      ? fewWeighIns
+        ? 'weigh in a few more times, days apart'
+        : `weigh in on ${shortDay(weighDate)}`
+      : !foodOk
+        ? `log food ${14 - coach.daysLogged} more days`
+        : ''
     return (
       <Card className="flex flex-col gap-1.5 py-4">
-        <div className="flex items-baseline justify-between">
-          <span className="text-sm font-bold text-ink-soft">Coach</span>
-          <span className="text-xs font-semibold text-ink-faint">needs more data · last 4 weeks</span>
-        </div>
-        <CoachNeed label="Days with food logged" value={`${coach.daysLogged} / 14`} ok={foodOk} />
-        <CoachNeed
-          label="Weigh-ins"
-          value={`${coach.weighIns} over ${coach.weighInSpan} day${coach.weighInSpan === 1 ? '' : 's'} / 3 over 10+`}
-          ok={weighOk}
-        />
-        {next && <p className="text-xs font-semibold text-ink">{next}</p>}
+        <span className="text-sm font-bold text-ink-soft">Coach</span>
+        <CoachNeed label="Food logged" value={`${coach.daysLogged}/14 days`} ok={foodOk} />
+        {fewWeighIns ? (
+          <CoachNeed label="Weigh-ins" value={`${coach.weighIns}/3`} ok={false} />
+        ) : (
+          <CoachNeed label="Weigh-ins spread over" value={`${coach.weighInSpan}/10 days`} ok={weighOk} />
+        )}
+        {next && (
+          <p className="text-xs font-semibold text-ink-faint">
+            Next: <span className="font-bold text-ink">{next}</span>
+          </p>
+        )}
       </Card>
     )
   }
+
 
 
   const { goal, maintenance, advice, cooldownDays } = coach
@@ -383,11 +387,11 @@ function CoachCard({ profile }: { profile: Profile }) {
 function CoachNeed({ label, value, ok }: { label: string; value: string; ok: boolean }) {
   return (
     <div className="flex items-baseline justify-between gap-2 text-xs font-semibold text-ink-faint">
-      <span>{label}</span>
-      <span className={cn('font-bold', ok ? 'text-accent' : 'text-ink')}>
-        {ok ? '✓ ' : ''}
-        {value}
+      <span>
+        <span className={cn('inline-block w-4', ok ? 'text-accent' : 'text-ink-faint')}>{ok ? '✓' : '○'}</span>
+        {label}
       </span>
+      <span className={cn('font-bold', ok ? 'text-accent' : 'text-ink')}>{value}</span>
     </div>
   )
 }
