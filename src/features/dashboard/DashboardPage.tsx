@@ -270,7 +270,7 @@ function WeekCard({ profile, date }: { profile: Profile; date: string }) {
       <div className="flex items-baseline justify-between text-xs font-semibold text-ink-faint">
         <span>
           <span className={cn('font-bold', toGo < 0 ? 'text-warn' : 'text-ink')}>{fmtKcal(Math.abs(toGo))}</span>{' '}
-          {toGo < 0 ? (isThisWeek ? 'over pace' : 'over target') : isThisWeek ? 'left today' : 'left'}
+          {toGo < 0 ? (isThisWeek ? 'over pace' : 'over target') : 'left'}
         </span>
         {burn && (
           <span>
