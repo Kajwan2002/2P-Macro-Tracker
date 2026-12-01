@@ -221,6 +221,8 @@ function WeekCard({ profile, date }: { profile: Profile; date: string }) {
   const isThisWeek = today >= week.from && today <= week.to
   const daysIn = isThisWeek ? differenceInCalendarDays(parseISO(today), parseISO(week.from)) + 1 : 0
   const pace = profile.kcalTarget * daysIn
+  // this week: room up to the pace tick (what's left for today); past weeks: the whole target
+  const toGo = isThisWeek ? Math.round(pace - eaten) : left
 
   const burn = week.burn ?? profile.maintenanceKcal ?? null
   const weekBurn = burn ? burn * 7 : 0
@@ -267,8 +269,8 @@ function WeekCard({ profile, date }: { profile: Profile; date: string }) {
 
       <div className="flex items-baseline justify-between text-xs font-semibold text-ink-faint">
         <span>
-          <span className={cn('font-bold', left < 0 ? 'text-warn' : 'text-ink')}>{fmtKcal(Math.abs(left))}</span>{' '}
-          {left < 0 ? 'over target' : 'left'}
+          <span className={cn('font-bold', toGo < 0 ? 'text-warn' : 'text-ink')}>{fmtKcal(Math.abs(toGo))}</span>{' '}
+          {toGo < 0 ? (isThisWeek ? 'over pace' : 'over target') : isThisWeek ? 'left today' : 'left'}
         </span>
         {burn && (
           <span>
