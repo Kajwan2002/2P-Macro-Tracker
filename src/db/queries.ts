@@ -307,6 +307,8 @@ export type CoachState =
       weighIns: number
       /** days between the first and last of those weigh-ins */
       weighInSpan: number
+      /** first weigh-in in the window (a weigh-in 10+ days after it completes the spread) */
+      firstWeighIn: DateStr | null
     }
   | {
       kind: 'ready'
@@ -339,6 +341,7 @@ export async function loadCoach(profile: Profile): Promise<CoachState> {
       weighInSpan: inWindow.length
         ? Math.round((Date.parse(inWindow[inWindow.length - 1].date) - Date.parse(inWindow[0].date)) / 86_400_000)
         : 0,
+      firstWeighIn: inWindow[0]?.date ?? null,
     }
   }
   const since = profile.coachUpdatedAt

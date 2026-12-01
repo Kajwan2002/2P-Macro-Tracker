@@ -1,4 +1,4 @@
-import { differenceInCalendarDays } from 'date-fns'
+import { differenceInCalendarDays, format } from 'date-fns'
 import { useState } from 'react'
 import { Card } from '@/components/Card'
 import { cn } from '@/lib/cn'
@@ -294,22 +294,34 @@ function CoachCard({ profile }: { profile: Profile }) {
   if (!coach || coach.kind === 'off') return null
 
   if (coach.kind === 'learning') {
+    const foodOk = coach.daysLogged >= 14
+    const weighOk = coach.weighIns >= 3 && coach.weighInSpan >= 10
+    // what to do next, in one line
+    const today = todayStr()
+    const spreadDate =
+      coach.firstWeighIn && shiftDay(coach.firstWeighIn, 10) > today ? shiftDay(coach.firstWeighIn, 10) : today
+    const weighNext =
+      coach.weighIns < 3
+        ? `Weigh in ${3 - coach.weighIns} more time${3 - coach.weighIns === 1 ? '' : 's'}, a few days apart${coach.firstWeighIn ? `, the last on ${shortDay(spreadDate)} or later` : ''}.`
+        : `Weigh in again on ${shortDay(spreadDate)} or later — weigh-ins need to span 10+ days.`
+    const next = !weighOk ? weighNext : !foodOk ? `Log food on ${14 - coach.daysLogged} more days.` : ''
     return (
       <Card className="flex flex-col gap-1.5 py-4">
         <div className="flex items-baseline justify-between">
           <span className="text-sm font-bold text-ink-soft">Coach</span>
           <span className="text-xs font-semibold text-ink-faint">needs more data · last 4 weeks</span>
         </div>
-        <CoachNeed label="Days with food logged" have={coach.daysLogged} need="14" ok={coach.daysLogged >= 14} />
+        <CoachNeed label="Days with food logged" value={`${coach.daysLogged} / 14`} ok={foodOk} />
         <CoachNeed
-          label="Weigh-ins (over 10+ days)"
-          have={coach.weighIns}
-          need="3"
-          ok={coach.weighIns >= 3 && coach.weighInSpan >= 10}
+          label="Weigh-ins"
+          value={`${coach.weighIns} over ${coach.weighInSpan} day${coach.weighInSpan === 1 ? '' : 's'} / 3 over 10+`}
+          ok={weighOk}
         />
+        {next && <p className="text-xs font-semibold text-ink">{next}</p>}
       </Card>
     )
   }
+
 
   const { goal, maintenance, advice, cooldownDays } = coach
   const rate = `${advice.losing >= 0 ? 'losing' : 'gaining'} ${Math.abs(advice.losing).toFixed(2)} kg/week`
@@ -368,14 +380,19 @@ function CoachCard({ profile }: { profile: Profile }) {
   )
 }
 
-function CoachNeed({ label, have, need, ok }: { label: string; have: number; need: string; ok: boolean }) {
+function CoachNeed({ label, value, ok }: { label: string; value: string; ok: boolean }) {
   return (
-    <div className="flex items-baseline justify-between text-xs font-semibold text-ink-faint">
+    <div className="flex items-baseline justify-between gap-2 text-xs font-semibold text-ink-faint">
       <span>{label}</span>
       <span className={cn('font-bold', ok ? 'text-accent' : 'text-ink')}>
         {ok ? '✓ ' : ''}
-        {have} / {need}
+        {value}
       </span>
     </div>
   )
+}
+
+/** "Fri 5 Dec" */
+function shortDay(date: string): string {
+  return format(parseISO(date), 'EEE d MMM')
 }
