@@ -153,7 +153,7 @@ export function HistoryPage() {
 }
 
 /**
- * Each week vs. what you burned that week (estimated from the 4 weeks up to it), so
+ * Each week vs. what you burned that week (estimated from the weeks up to it), so
  * − is fat lost and + fat gained. Only tracked days count, so a forgotten day doesn't
  * read as a huge deficit. Weeks without enough data fall back to the saved
  * maintenance, then the target.

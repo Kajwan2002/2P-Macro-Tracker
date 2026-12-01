@@ -195,7 +195,7 @@ export async function loadWeekKcal(profileId: string, date: DateStr): Promise<We
   const [from, to] = weekRange(date)
   const yesterday = shiftDay(todayStr(), -1)
   const [all, weights] = await Promise.all([
-    countedByDay(profileId, shiftDay(from, -27), to),
+    countedByDay(profileId, shiftDay(from, -(MAX_FIT_DAYS - 1)), to),
     sortedWeights(profileId),
   ])
   const byDay = new Map([...all].filter(([d]) => d >= from))
@@ -218,7 +218,7 @@ export interface WeekTotal {
   kcal: number
   /** days with something logged or a cheat estimate */
   daysTracked: number
-  /** burn rate estimated from the 4 weeks up to this week's end (null with too little data) */
+  /** burn rate estimated from the weeks up to this week's end (null with too little data) */
   burn: number | null
 }
 
@@ -227,14 +227,35 @@ async function sortedWeights(profileId: string): Promise<WeightEntry[]> {
   return rows.sort((a, b) => a.date.localeCompare(b.date))
 }
 
-/** Maintenance from the 4 weeks ending `end`: tracked days' intake + the weight trend. */
+/**
+ * Periods tried for the burn-rate estimate, newest data first: the last 4 weeks, then
+ * wider when weigh-ins there are too few or too bunched up to show a trend. Food and
+ * weight always come from the same period.
+ */
+const FIT_WINDOWS = [28, 42, 56]
+const MAX_FIT_DAYS = FIT_WINDOWS[FIT_WINDOWS.length - 1]
+
+interface Fit {
+  maintenance: number
+  /** kg/week over the period used */
+  perWeek: number
+}
+
+/** Burn rate and weight trend for the period ending `end` (null with too little data). */
+function fitAt(byDay: Map<DateStr, number>, weights: WeightEntry[], end: DateStr): Fit | null {
+  for (const days of FIT_WINDOWS) {
+    const start = shiftDay(end, -(days - 1))
+    const ws = weights.filter((w) => w.date >= start && w.date <= end)
+    const kcals = [...byDay].filter(([d, k]) => d >= start && d <= end && k > 0).map(([, k]) => k)
+    const perWeek = weightTrend(ws, days)?.perWeek ?? null
+    const maintenance = estimateMaintenance(ws, kcals, days)
+    if (perWeek !== null && maintenance !== null) return { maintenance, perWeek }
+  }
+  return null
+}
+
 function estimateAt(byDay: Map<DateStr, number>, weights: WeightEntry[], end: DateStr): number | null {
-  const start = shiftDay(end, -26)
-  const kcals = [...byDay].filter(([d, k]) => d >= start && d <= end && k > 0).map(([, k]) => k)
-  return estimateMaintenance(
-    weights.filter((w) => w.date >= start && w.date <= end),
-    kcals,
-  )
+  return fitAt(byDay, weights, end)?.maintenance ?? null
 }
 
 /** The last `n` Mon–Sun weeks (newest first), skipping weeks with nothing tracked. */
@@ -243,7 +264,7 @@ export async function loadWeekTotals(profileId: string, n: number): Promise<Week
   // today is usually only half-logged, so burn estimates stop at yesterday
   const yesterday = shiftDay(todayStr(), -1)
   const [byDay, weights] = await Promise.all([
-    countedByDay(profileId, shiftDay(thisMonday, -7 * (n - 1) - 27)),
+    countedByDay(profileId, shiftDay(thisMonday, -7 * (n - 1) - (MAX_FIT_DAYS - 1))),
     sortedWeights(profileId),
   ])
   const weeks: WeekTotal[] = []
@@ -268,11 +289,11 @@ export function useWeekTotals(profileId: string | undefined, n: number): WeekTot
   return useLiveQuery(async () => (profileId ? loadWeekTotals(profileId, n) : []), [profileId, n])
 }
 
-/** Maintenance estimated from the last 4 weeks of food + weight (null with too little data). */
+/** Maintenance estimated from recent food + weight (null with too little data). */
 export async function loadMaintenanceEstimate(profileId: string): Promise<number | null> {
   const yesterday = shiftDay(todayStr(), -1)
   const [byDay, weights] = await Promise.all([
-    countedByDay(profileId, shiftDay(yesterday, -26)),
+    countedByDay(profileId, shiftDay(yesterday, -(MAX_FIT_DAYS - 1))),
     sortedWeights(profileId),
   ])
   return estimateAt(byDay, weights, yesterday)
@@ -301,7 +322,7 @@ export type CoachState =
   | { kind: 'off' }
   | {
       kind: 'learning'
-      /** in the last 4 weeks (up to yesterday): days with food logged — 14 needed */
+      /** in the last 8 weeks (up to yesterday): days with food logged — 14 needed */
       daysLogged: number
       /** weigh-ins in the same window — 3 needed, spread over 10+ days */
       weighIns: number
@@ -323,16 +344,15 @@ export type CoachState =
 export async function loadCoach(profile: Profile): Promise<CoachState> {
   const goal = profile.goalKgPerWeek
   if (goal == null) return { kind: 'off' }
-  const [maintenance, weights] = await Promise.all([
-    loadMaintenanceEstimate(profile.id),
+  const end = shiftDay(todayStr(), -1)
+  const [byDay, weights] = await Promise.all([
+    countedByDay(profile.id, shiftDay(end, -(MAX_FIT_DAYS - 1)), end),
     sortedWeights(profile.id),
   ])
-  const perWeek = weightTrend(weights)?.perWeek ?? null
-  if (maintenance === null || perWeek === null) {
-    // say exactly what's missing (same 4-week window as the estimate)
-    const end = shiftDay(todayStr(), -1)
-    const start = shiftDay(end, -26)
-    const byDay = await countedByDay(profile.id, start, end)
+  const fit = fitAt(byDay, weights, end)
+  if (!fit) {
+    // say exactly what's missing, over the widest period the estimate can use
+    const start = shiftDay(end, -(MAX_FIT_DAYS - 1))
     const inWindow = weights.filter((w) => w.date >= start && w.date <= end)
     return {
       kind: 'learning',
@@ -344,6 +364,7 @@ export async function loadCoach(profile: Profile): Promise<CoachState> {
       firstWeighIn: inWindow[0]?.date ?? null,
     }
   }
+  const { maintenance, perWeek } = fit
   const since = profile.coachUpdatedAt
     ? Math.floor((Date.now() - profile.coachUpdatedAt) / 86_400_000)
     : Infinity

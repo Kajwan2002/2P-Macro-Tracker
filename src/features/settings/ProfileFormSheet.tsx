@@ -114,7 +114,7 @@ export function ProfileFormSheet({ open, onClose, profile }: ProfileFormSheetPro
               <>
                 Auto: you burn about{' '}
                 <span className="font-bold text-ink">{fmtKcal(estimate)}</span> kcal/day, estimated
-                from your last 4 weeks of food and weight. It updates by itself and is used by the
+                from your recent food and weight. It updates by itself and is used by the
                 coach and History.
               </>
             ) : (

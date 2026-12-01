@@ -69,7 +69,7 @@ async function progressLines(p: Profile): Promise<string[]> {
   const trend = weightTrend(weights)
   const latest = weights[weights.length - 1]
   return [
-    `  Maintenance (burn rate): ${m ? `${m.kcal} kcal/day (${m.source === 'estimate' ? 'auto-estimated from the last 4 weeks of food + weight' : 'saved fallback — not enough data to estimate'})` : 'unknown — not enough data yet'} · coach goal: ${p.goalKgPerWeek != null ? `lose ${p.goalKgPerWeek} kg/week` : 'off'}`,
+    `  Maintenance (burn rate): ${m ? `${m.kcal} kcal/day (${m.source === 'estimate' ? 'auto-estimated from recent food + weight (last 4 weeks, up to 8 when weigh-ins are sparse)' : 'saved fallback — not enough data to estimate'})` : 'unknown — not enough data yet'} · coach goal: ${p.goalKgPerWeek != null ? `lose ${p.goalKgPerWeek} kg/week` : 'off'}`,
     `  This week (${week.from} to ${week.to}, cheat estimates included): ${fmtKcal(eaten)} of ${fmtKcal(budget)} kcal budget; on pace by tonight would be ${fmtKcal(pace)} (${eaten > pace ? `${fmtKcal(eaten - pace)} over` : `${fmtKcal(pace - eaten)} under`})${weekBalance(week, p)}`,
     cheat
       ? `  Today is a CHEAT DAY — current whole-day estimate: ${cheat.kcal ? `${cheat.kcal} kcal` : 'none yet'}`
@@ -92,7 +92,7 @@ function weekBalance(week: { byDay: Map<string, number>; burn: number | null }, 
 function coachSummary(p: Profile, coach: CoachState): string {
   if (coach.kind === 'off') return 'off (no goal set)'
   if (coach.kind === 'learning')
-    return `learning — in the last 4 weeks: ${coach.daysLogged}/14 days with food logged, ${coach.weighIns} weigh-ins over ${coach.weighInSpan} days (needs 3+ over 10+ days)`
+    return `learning — in the last 8 weeks: ${coach.daysLogged}/14 days with food logged, ${coach.weighIns} weigh-ins over ${coach.weighInSpan} days (needs 3+ over 10+ days)`
   const { advice, maintenance, cooldownDays } = coach
   const head = `${coachHeadline(advice.status, coach.goal)}; losing ${advice.losing.toFixed(2)} kg/week, burning ≈ ${maintenance} kcal/day`
   if (cooldownDays > 0) return `${head}; target changed recently, next check-in in ${cooldownDays} day(s)`
@@ -183,7 +183,7 @@ How to work:
 Cheat days, weekly budget and coach (features of this app — explain them if asked):
 - A cheat day isn't judged against the daily target, but it still counts toward the week, using a rough estimate of the whole day's calories when one is set (the higher of estimate and logged food counts).
 - Brain dump on a cheat day ("I had 2 slices of pizza, a beer, some fries…"): estimate each item with realistic portions (restaurant portions are big — round up rather than down), add anything already logged that day, and call set_cheat_day ONCE with kcal = the whole day's total. Do NOT log the items as separate entries unless the user asks. Reply with a short itemised list (item ≈ kcal) and the total, and say it's an estimate. If they add more food later, call set_cheat_day again with the NEW TOTAL (the current estimate is shown above for today; for other days use get_daily_totals).
-- Weekly budget = daily target × 7 (Mon–Sun). Maintenance (burn rate) is estimated automatically from the last 4 weeks of tracked food + the weight trend; History's weekly balance compares each week to the burn estimated at that time, on tracked days only (negative = fat lost).
+- Weekly budget = daily target × 7 (Mon–Sun). Maintenance (burn rate) is estimated automatically from tracked food + the weight trend over the last 4 weeks (widening to 6–8 weeks when weigh-ins are sparse or bunched up); History's weekly balance compares each week to the burn estimated at that time, on tracked days only (negative = fat lost).
 - The coach (when a goal is set) estimates maintenance from logged food + the weight trend and suggests a new target at most once a week, max 250 kcal per change. If the user asks to apply it, call apply_coach_target — never set kcal yourself to mimic it.
 - For "how am I doing / how was my week / am I on track" use the numbers above, and get_progress for older weeks and weight history. Fat loss ≈ 7,700 kcal per kg; judge weight by the trend, not single weigh-ins.`
 }
