@@ -299,7 +299,15 @@ export function resolveMaintenance(
 
 export type CoachState =
   | { kind: 'off' }
-  | { kind: 'learning' }
+  | {
+      kind: 'learning'
+      /** in the last 4 weeks (up to yesterday): days with food logged — 14 needed */
+      daysLogged: number
+      /** weigh-ins in the same window — 3 needed, spread over 10+ days */
+      weighIns: number
+      /** days between the first and last of those weigh-ins */
+      weighInSpan: number
+    }
   | {
       kind: 'ready'
       goal: number
@@ -318,7 +326,21 @@ export async function loadCoach(profile: Profile): Promise<CoachState> {
     sortedWeights(profile.id),
   ])
   const perWeek = weightTrend(weights)?.perWeek ?? null
-  if (maintenance === null || perWeek === null) return { kind: 'learning' }
+  if (maintenance === null || perWeek === null) {
+    // say exactly what's missing (same 4-week window as the estimate)
+    const end = shiftDay(todayStr(), -1)
+    const start = shiftDay(end, -26)
+    const byDay = await countedByDay(profile.id, start, end)
+    const inWindow = weights.filter((w) => w.date >= start && w.date <= end)
+    return {
+      kind: 'learning',
+      daysLogged: [...byDay.values()].filter((k) => k > 0).length,
+      weighIns: inWindow.length,
+      weighInSpan: inWindow.length
+        ? Math.round((Date.parse(inWindow[inWindow.length - 1].date) - Date.parse(inWindow[0].date)) / 86_400_000)
+        : 0,
+    }
+  }
   const since = profile.coachUpdatedAt
     ? Math.floor((Date.now() - profile.coachUpdatedAt) / 86_400_000)
     : Infinity

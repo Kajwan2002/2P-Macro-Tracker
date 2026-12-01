@@ -295,12 +295,18 @@ function CoachCard({ profile }: { profile: Profile }) {
 
   if (coach.kind === 'learning') {
     return (
-      <Card className="py-4">
-        <div className="text-sm font-bold text-ink-soft">Coach</div>
-        <p className="mt-0.5 text-xs text-ink-faint">
-          Learning your body — log your food and weigh in 3+ times a week. The first check-in
-          comes after about 2 weeks.
-        </p>
+      <Card className="flex flex-col gap-1.5 py-4">
+        <div className="flex items-baseline justify-between">
+          <span className="text-sm font-bold text-ink-soft">Coach</span>
+          <span className="text-xs font-semibold text-ink-faint">needs more data · last 4 weeks</span>
+        </div>
+        <CoachNeed label="Days with food logged" have={coach.daysLogged} need="14" ok={coach.daysLogged >= 14} />
+        <CoachNeed
+          label="Weigh-ins (over 10+ days)"
+          have={coach.weighIns}
+          need="3"
+          ok={coach.weighIns >= 3 && coach.weighInSpan >= 10}
+        />
       </Card>
     )
   }
@@ -359,5 +365,17 @@ function CoachCard({ profile }: { profile: Profile }) {
         <p className="text-xs text-ink-faint">Your target fits your goal — no change needed.</p>
       )}
     </Card>
+  )
+}
+
+function CoachNeed({ label, have, need, ok }: { label: string; have: number; need: string; ok: boolean }) {
+  return (
+    <div className="flex items-baseline justify-between text-xs font-semibold text-ink-faint">
+      <span>{label}</span>
+      <span className={cn('font-bold', ok ? 'text-accent' : 'text-ink')}>
+        {ok ? '✓ ' : ''}
+        {have} / {need}
+      </span>
+    </div>
   )
 }

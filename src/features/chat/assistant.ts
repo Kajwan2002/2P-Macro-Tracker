@@ -91,7 +91,8 @@ function weekBalance(week: { byDay: Map<string, number>; burn: number | null }, 
 
 function coachSummary(p: Profile, coach: CoachState): string {
   if (coach.kind === 'off') return 'off (no goal set)'
-  if (coach.kind === 'learning') return 'learning — needs ~2 weeks of food logs and weigh-ins'
+  if (coach.kind === 'learning')
+    return `learning — in the last 4 weeks: ${coach.daysLogged}/14 days with food logged, ${coach.weighIns} weigh-ins over ${coach.weighInSpan} days (needs 3+ over 10+ days)`
   const { advice, maintenance, cooldownDays } = coach
   const head = `${coachHeadline(advice.status, coach.goal)}; losing ${advice.losing.toFixed(2)} kg/week, burning ≈ ${maintenance} kcal/day`
   if (cooldownDays > 0) return `${head}; target changed recently, next check-in in ${cooldownDays} day(s)`
