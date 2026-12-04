@@ -10,7 +10,7 @@ const MAX_STEP = 250
 /** Days a new target gets before the coach judges it. */
 export const COACH_COOLDOWN_DAYS = 7
 /** Smaller differences aren't worth changing the target for. */
-export const COACH_MIN_CHANGE = 50
+export const COACH_MIN_CHANGE = 100
 
 export type CoachStatus = 'on-track' | 'slow' | 'fast'
 
@@ -18,30 +18,43 @@ export interface CoachAdvice {
   /** kg lost per week right now (negative = gaining) */
   losing: number
   status: CoachStatus
-  /** what the target should be, rounded to 10 */
-  suggested: number
+  /** what eating actually averaged over the period (cheat days included) */
+  avgIntake: number
+  /**
+   * a new daily target, rounded to 10 — only when the target itself is what's off.
+   * null when on track, or when the pace is off because eating isn't matching the
+   * target (e.g. cheat days pushing the average above it): changing the target
+   * wouldn't fix that.
+   */
+  suggested: number | null
 }
 
 /**
- * Compares the real rate of loss with the goal and works out the daily target that
- * hits the goal from the estimated maintenance — within the safety limits above.
+ * Compares the real rate of loss with the goal. Suggests a target only in the
+ * direction that helps: lower when losing too slowly, higher when too fast — and only
+ * when the target from the burn rate differs enough, within the safety limits above.
  */
 export function coachAdvice(
   profile: Profile,
   goalKgPerWeek: number,
   maintenance: number,
   perWeek: number,
+  avgIntake: number,
 ): CoachAdvice {
   const losing = -perWeek
-  const margin = Math.max(0.1, goalKgPerWeek * 0.25)
+  // a fairly wide "on track" band: weekly pace wobbles with water and cheat days
+  const margin = Math.max(0.15, goalKgPerWeek * 0.3)
   const status: CoachStatus =
     losing < goalKgPerWeek - margin ? 'slow' : losing > goalKgPerWeek + margin ? 'fast' : 'on-track'
 
   const ideal = maintenance - (goalKgPerWeek * KCAL_PER_KG) / 7
   const floor = Math.max(MIN_TARGET, maintenance * (1 - MAX_DEFICIT))
   const cur = profile.kcalTarget
-  const stepped = Math.min(cur + MAX_STEP, Math.max(cur - MAX_STEP, Math.max(floor, ideal)))
-  return { losing, status, suggested: Math.round(stepped / 10) * 10 }
+  const want = Math.round(Math.max(floor, ideal) / 10) * 10
+  const helps =
+    (status === 'slow' && want <= cur - COACH_MIN_CHANGE) || (status === 'fast' && want >= cur + COACH_MIN_CHANGE)
+  const stepped = Math.min(cur + MAX_STEP, Math.max(cur - MAX_STEP, want))
+  return { losing, status, avgIntake: Math.round(avgIntake), suggested: helps ? stepped : null }
 }
 
 /** New carb / fat targets for a new calorie target: protein stays, the rest keeps its split. */

@@ -30,7 +30,7 @@ import {
   updateQuickMeal,
 } from '@/db/repo'
 import type { Ingredient, LogEntry, Profile } from '@/db/types'
-import { COACH_MIN_CHANGE, coachHeadline } from '@/lib/coach'
+import { coachHeadline } from '@/lib/coach'
 import { lastNDays, shiftDay, todayStr } from '@/lib/dates'
 import { KCAL_PER_KG, weightTrend } from '@/lib/weight'
 import type { FunctionDeclaration, Schema, ToolResult } from '@/lib/gemini'
@@ -96,8 +96,11 @@ function coachSummary(p: Profile, coach: CoachState): string {
   const { advice, maintenance, cooldownDays } = coach
   const head = `${coachHeadline(advice.status, coach.goal)}; losing ${advice.losing.toFixed(2)} kg/week, burning ≈ ${maintenance} kcal/day`
   if (cooldownDays > 0) return `${head}; target changed recently, next check-in in ${cooldownDays} day(s)`
-  if (Math.abs(advice.suggested - p.kcalTarget) < COACH_MIN_CHANGE) return `${head}; target fits, no change needed`
-  return `${head}; suggests changing the target ${p.kcalTarget} → ${advice.suggested} kcal (user can apply with apply_coach_target)`
+  const avg = `; averaging ${advice.avgIntake} kcal/day incl. cheat days (target ${p.kcalTarget})`
+  if (advice.suggested === null)
+    return `${head}${avg}; no target change suggested${advice.status !== 'on-track' ? ' — the pace is off because eating differs from the target, not because the target is wrong' : ''}`
+  const guess = coach.unguessed.length ? `; cheat days without a guess (counted as ~2× a usual day — ask the user for a rough estimate): ${coach.unguessed.join(', ')}` : ''
+  return `${head}${avg}; suggests changing the target ${p.kcalTarget} → ${advice.suggested} kcal (user can apply with apply_coach_target)${guess}`
 }
 
 export async function buildSystemPrompt(): Promise<string> {
@@ -778,7 +781,7 @@ export async function runTool(name: string, a: Args): Promise<ToolResult> {
       if (coach.kind === 'learning') return fail('the coach needs ~2 weeks of food logs and weigh-ins first')
       if (coach.cooldownDays > 0) return fail(`target was changed recently — next check-in in ${coach.cooldownDays} day(s)`)
       const s = coach.advice.suggested
-      if (Math.abs(s - p.kcalTarget) < COACH_MIN_CHANGE) return fail(`no change needed — target ${p.kcalTarget} already fits`)
+      if (s === null) return fail(`no change suggested — target ${p.kcalTarget} already fits`)
       await applyCoachTarget(p, s, coach.maintenance)
       return done(`Target for ${p.name}: ${p.kcalTarget} → ${s} kcal (maintenance ${coach.maintenance})`)
     }

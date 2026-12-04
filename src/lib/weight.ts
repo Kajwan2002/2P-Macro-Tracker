@@ -23,18 +23,25 @@ export function weightTrend(weights: { date: DateStr; kg: number }[], windowDays
   const recent = weights.filter((w) => ago(w.date) < windowDays)
   let perWeek: number | null = null
   if (recent.length >= 3 && ago(recent[0].date) >= 10) {
-    const xs = recent.map((w) => -ago(w.date))
-    const mx = xs.reduce((s, x) => s + x, 0) / xs.length
-    const my = recent.reduce((s, w) => s + w.kg, 0) / recent.length
-    let num = 0
-    let den = 0
-    recent.forEach((w, i) => {
-      num += (xs[i] - mx) * (w.kg - my)
-      den += (xs[i] - mx) ** 2
-    })
-    perWeek = den ? (num / den) * 7 : null
+    // Theil–Sen: the median of the slopes between every pair of weigh-ins. Unlike a
+    // least-squares line, one odd weigh-in (a salty dinner, a cheat day) can't drag it.
+    const slopes: number[] = []
+    for (let i = 0; i < recent.length; i++) {
+      for (let j = i + 1; j < recent.length; j++) {
+        const days = ago(recent[i].date) - ago(recent[j].date)
+        if (days > 0) slopes.push((recent[j].kg - recent[i].kg) / days)
+      }
+    }
+    perWeek = slopes.length ? median(slopes) * 7 : null
   }
   return { avg7, perWeek }
+}
+
+export function median(xs: number[]): number {
+  if (xs.length === 0) return 0
+  const s = [...xs].sort((a, b) => a - b)
+  const m = Math.floor(s.length / 2)
+  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2
 }
 
 /** ~kcal in 1 kg of body fat */

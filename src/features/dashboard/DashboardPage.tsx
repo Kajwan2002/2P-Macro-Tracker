@@ -327,19 +327,16 @@ function CoachCard({ profile }: { profile: Profile }) {
 
 
 
-  const { goal, maintenance, advice, cooldownDays } = coach
+  const { goal, maintenance, advice, cooldownDays, unguessed } = coach
   const rate = `${advice.losing >= 0 ? 'losing' : 'gaining'} ${Math.abs(advice.losing).toFixed(2)} kg/week`
   const headline = coachHeadline(advice.status, goal)
-  const change = advice.suggested - profile.kcalTarget
-  const why =
-    advice.status === 'slow'
-      ? 'To hit your goal'
-      : advice.status === 'fast'
-        ? 'To slow down to your goal'
-        : 'To match what is already working'
+  const suggested = advice.suggested
+  const change = suggested === null ? 0 : suggested - profile.kcalTarget
+  const why = advice.status === 'slow' ? 'To hit your goal' : 'To slow down to your goal'
+  const avgGap = advice.avgIntake - profile.kcalTarget
 
   async function apply() {
-    await applyCoachTarget(profile, advice.suggested, maintenance)
+    if (suggested !== null) await applyCoachTarget(profile, suggested, maintenance)
     toast('Target updated')
   }
 
@@ -366,19 +363,32 @@ function CoachCard({ profile }: { profile: Profile }) {
           Target updated recently — next check-in in {cooldownDays} day
           {cooldownDays === 1 ? '' : 's'}.
         </p>
-      ) : Math.abs(change) >= COACH_MIN_CHANGE ? (
+      ) : suggested !== null ? (
         <>
           <p className="text-xs text-ink-faint">
-            {why}: <span className="font-bold text-ink">{fmtKcal(advice.suggested)}</span>{' '}
-            kcal/day (now {fmtKcal(profile.kcalTarget)}, {change > 0 ? '+' : '−'}
+            {why}: <span className="font-bold text-ink">{fmtKcal(suggested)}</span> kcal/day (now{' '}
+            {fmtKcal(profile.kcalTarget)}, {change > 0 ? '+' : '−'}
             {fmtKcal(Math.abs(change))}). Protein stays; carbs and fat adjust.
           </p>
           <Button full variant="soft" onClick={apply}>
             Update target
           </Button>
         </>
+      ) : advice.status !== 'on-track' && Math.abs(avgGap) >= COACH_MIN_CHANGE ? (
+        <p className="text-xs text-ink-faint">
+          Your target is fine — you're averaging{' '}
+          <span className="font-bold text-ink">{fmtKcal(advice.avgIntake)}</span>/day with cheat days,{' '}
+          {fmtKcal(Math.abs(avgGap))} {avgGap > 0 ? 'over' : 'under'} it.
+        </p>
       ) : (
         <p className="text-xs text-ink-faint">Your target fits your goal — no change needed.</p>
+      )}
+      {unguessed.length > 0 && (
+        <p className="text-xs font-semibold text-ink-faint">
+          Add a rough guess for your cheat day{unguessed.length === 1 ? '' : 's'} (
+          {unguessed.slice(-2).map(shortDay).join(', ')}
+          {unguessed.length > 2 ? '…' : ''}) for better advice.
+        </p>
       )}
     </Card>
   )
