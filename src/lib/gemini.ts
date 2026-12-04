@@ -162,7 +162,7 @@ async function fetchWithTimeout(url: string, init: RequestInit, outer?: AbortSig
  * works. Kept in localStorage so it survives the app being closed.
  */
 const COOLDOWN_STORAGE = 'macro-tracker.gemini-cooldown'
-const COOLDOWN_MS = 30 * 60_000
+const COOLDOWN_MS = 60 * 60_000
 
 function cooldowns(): Record<string, number> {
   try {
@@ -187,10 +187,102 @@ function modelChain(): string[] {
   return [...all.filter((m) => !cooling(m)), ...all.filter(cooling)]
 }
 
+/** If the current model hasn't answered after this long, also ask the next one. */
+const HEDGE_MS = 6_000
+
+/** One model, one request: the JSON on success, a GeminiError otherwise. */
+async function attempt(model: string, key: string, body: unknown, signal: AbortSignal): Promise<Record<string, unknown>> {
+  const res = await fetchWithTimeout(
+    endpoint(model),
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+      body: JSON.stringify(body),
+    },
+    signal,
+  )
+  const json = await res.json().catch(() => ({}))
+  if (!res.ok) throw new GeminiError(json?.error?.message ?? res.statusText, res.status)
+  return json
+}
+
 /**
- * POST to Gemini. If a model answers "high demand" (503) and friends, move on to
- * the next model in `chain`, and make a second pass after a short pause before
- * giving up. Any other error (bad key, bad request…) is thrown straight away.
+ * One pass over `chain`, staggered: start the first model; if it fails as busy, or
+ * hasn't answered within HEDGE_MS, also start the next one — so a stalled model
+ * costs a few seconds, not its whole time limit. The first answer wins and the
+ * others are cancelled. Models that failed or were too slow cool down for a while.
+ */
+function hedgedPass(
+  key: string,
+  body: unknown,
+  chain: string[],
+  signal: AbortSignal | undefined,
+  deadline: number,
+  onStatus?: (status: string) => void,
+): Promise<{ json: Record<string, unknown>; model: string }> {
+  return new Promise((resolve, reject) => {
+    const running = new Map<string, { ctrl: AbortController; started: number }>()
+    let next = 0
+    let settled = false
+    let last: GeminiError | null = null
+    let timer: ReturnType<typeof setTimeout> | undefined
+
+    const finish = (fn: () => void) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      signal?.removeEventListener('abort', onAbort)
+      for (const r of running.values()) r.ctrl.abort()
+      fn()
+    }
+    const onAbort = () => finish(() => reject(signal?.reason ?? new DOMException('Aborted', 'AbortError')))
+    signal?.addEventListener('abort', onAbort)
+
+    const failIfDone = () => {
+      if (running.size === 0 && (next >= chain.length || Date.now() > deadline)) {
+        finish(() => reject(last ?? new GeminiError('No response', 503)))
+      }
+    }
+
+    const startNext = () => {
+      clearTimeout(timer)
+      if (settled) return
+      if (next >= chain.length || Date.now() > deadline) return failIfDone()
+      const model = chain[next++]
+      const ctrl = new AbortController()
+      running.set(model, { ctrl, started: Date.now() })
+      onStatus?.(`Asking ${model}…`)
+      attempt(model, key, body, ctrl.signal).then(
+        (json) => {
+          running.delete(model)
+          setCooldown(model, false)
+          // anything still waiting after the stagger was too slow this time
+          for (const [m, r] of running) if (Date.now() - r.started >= HEDGE_MS) setCooldown(m, true)
+          finish(() => resolve({ json, model }))
+        },
+        (err) => {
+          running.delete(model)
+          if (settled) return
+          if (err instanceof GeminiError && TRY_NEXT.has(err.status)) {
+            last = err
+            setCooldown(model, true)
+            startNext()
+            failIfDone()
+          } else {
+            finish(() => reject(err))
+          }
+        },
+      )
+      if (next < chain.length) timer = setTimeout(startNext, HEDGE_MS)
+    }
+    startNext()
+  })
+}
+
+/**
+ * POST to Gemini, staggering across `chain` (see hedgedPass). If every model says
+ * it's busy, wait a moment and try once more. Any other error (bad key, bad
+ * request…) is thrown straight away.
  */
 async function generate(
   body: unknown,
@@ -201,43 +293,13 @@ async function generate(
 ): Promise<{ json: Record<string, unknown>; model: string }> {
   const key = getGeminiKey()
   if (!key) throw new GeminiError('No API key', 400)
-  let last: GeminiError | null = null
-  for (let pass = 0; pass < 2; pass++) {
-    if (pass > 0) await sleep(2500)
-    for (const model of chain) {
-      if (Date.now() > deadline) throw new GeminiError('Timed out', 408)
-      onStatus?.(`Asking ${model}…`)
-      let res: Response
-      try {
-        res = await fetchWithTimeout(
-          endpoint(model),
-          {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
-            body: JSON.stringify(body),
-          },
-          signal,
-        )
-      } catch (err) {
-        // a stalled request: try the next model; anything else (offline, Stop) ends the turn
-        if (err instanceof GeminiError && err.status === 408) {
-          last = err
-          setCooldown(model, true)
-          continue
-        }
-        throw err
-      }
-      const json = await res.json().catch(() => ({}))
-      if (res.ok) {
-        setCooldown(model, false)
-        return { json, model }
-      }
-      last = new GeminiError(json?.error?.message ?? res.statusText, res.status)
-      if (!TRY_NEXT.has(res.status)) throw last
-      setCooldown(model, true)
-    }
+  try {
+    return await hedgedPass(key, body, chain, signal, deadline, onStatus)
+  } catch (err) {
+    if (!(err instanceof GeminiError) || !TRY_NEXT.has(err.status) || Date.now() + 3000 > deadline) throw err
+    await sleep(2500)
+    return hedgedPass(key, body, chain, signal, deadline, onStatus)
   }
-  throw last ?? new GeminiError('No response', 503)
 }
 
 /** Turn a short voice clip (WAV, base64) into text. The clip is never stored. */
